@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChipLLM - 微电子设计辅助工具</title>
+<!-- Prism 代码高亮 -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/line-numbers/prism-line-numbers.min.css">
+<!-- diff2html diff 对比 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/diff2html@3.4.48/bundles/css/diff2html.min.css">
+<!-- 项目样式 -->
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="app-container">
+  <!-- ===== 顶部导航栏 ===== -->
+  <nav class="navbar">
+    <div class="nav-logo">
+      <div class="icon">⚡</div>
+      <div><h1>ChipLLM</h1></div>
+      <span>微电子设计辅助工具</span>
+    </div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" data-tab="design">📝 设计</button>
+      <button class="nav-tab" data-tab="schematic" id="schemNavTab" style="display:none;">🔗 连线图</button>
+      <button class="nav-tab" data-tab="knowledge">📚 知识库</button>
+      <button class="nav-tab" data-tab="settings">⚙️ 设置</button>
+    </div>
+    <div class="nav-actions">
+      <button class="btn-icon" id="themeToggle" title="切换深色/浅色主题">🌓</button>
+    </div>
+  </nav>
+
+  <!-- ==================== 设计 Tab ==================== -->
+  <div class="tab-content active" id="designTab">
+    <div class="design-layout">
+      <!-- ====== 左侧面板：编辑区 ====== -->
+      <div class="design-left">
+        <!-- 多文件编辑器 -->
+        <div class="card">
+          <div class="card-header" style="justify-content:space-between;">
+            📁 代码文件
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-xs" id="addFileBtn" title="新建文件">+ 新建</button>
+              <button class="btn btn-xs" id="importFileBtn" title="导入文件">📂 导入</button>
+              <input type="file" id="fileInput" multiple accept=".v,.sv,.vh,.vhd,.vcd,.txt" style="display:none;">
+            </div>
+          </div>
+          <!-- 文件 Tab 栏 -->
+          <div class="editor-tabs" id="editorTabs"></div>
+          <!-- 编辑器 -->
+          <textarea class="editor-area" id="codeEditor" placeholder="在此编辑 Verilog 代码，或导入文件…" spellcheck="false"></textarea>
+        </div>
+
+        <!-- 快速模板 -->
+        <div class="card">
+          <div class="card-header">💡 快速场景模板（点击填充）</div>
+          <div class="template-tags" id="templateTags"></div>
+        </div>
+
+        <!-- 设计需求输入 -->
+        <div class="card">
+          <div class="card-header">📝 设计需求描述</div>
+          <div class="form-group">
+            <textarea class="form-textarea" id="designPrompt" rows="3" style="min-height:80px;"></textarea>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <button class="btn btn-primary" id="generateBtn">🚀 生成</button>
+            <label class="toggle-checkbox">
+              <input type="checkbox" id="tbCheckbox">
+              <span>🧪 Testbench</span>
+            </label>
+            <span style="font-size:0.68rem;color:var(--text-secondary);">Ctrl+Enter</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ====== 右侧面板：结果区 ====== -->
+      <div class="design-right">
+        <!-- 空状态占位 -->
+        <div id="resultsPlaceholder" class="card" style="display:flex;align-items:center;justify-content:center;min-height:300px;">
+          <div style="text-align:center;color:var(--text-secondary);">
+            <div style="font-size:2rem;margin-bottom:10px;">🚀</div>
+            <div style="font-size:0.9rem;">在左侧输入设计需求，点击「生成」开始</div>
+            <div style="font-size:0.75rem;margin-top:4px;">导入 .v 文件后可在左侧编辑器中修改</div>
+          </div>
+        </div>
+
+        <!-- 结果区 -->
+        <div id="resultsArea" style="display:none;">
+          <div class="file-tabs" id="fileTabs"></div>
+          <div class="card" id="resultCard">
+            <div class="code-wrapper">
+              <div class="code-actions">
+                <button class="code-action-btn" id="diffBtn" style="display:none;">🔍 对比原代码</button>
+                <button class="code-action-btn" id="downloadCodeBtn">📥 下载</button>
+                <button class="code-action-btn" id="copyCodeBtn">📋 复制</button>
+              </div>
+              <pre class="line-numbers"><code class="language-verilog" id="codeBlock"></code></pre>
+            </div>
+            <div class="diag-section" id="diagArea">
+              <div class="card-header" style="justify-content:space-between;">
+                🔍 可综合性诊断
+                <span id="synthBadge"></span>
+              </div>
+              <div id="issuesSection"></div>
+              <div id="suggestionsSection"></div>
+            </div>
+            <div style="font-size:0.78rem;color:var(--text-secondary);margin-top:8px;" id="fileDesc"></div>
+          </div>
+        </div>
+
+        <!-- JSON 解析失败 -->
+        <div class="card" id="rawCard" style="display:none;">
+          <div class="card-header" style="color:var(--warning);">⚠️ 模型输出格式异常</div>
+          <p style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:10px;">无法解析为有效 JSON，请重试或检查 API Key 余额。以下为原始返回：</p>
+          <pre style="background:var(--code-bg);padding:14px;border-radius:6px;overflow:auto;max-height:400px;font-size:0.8rem;white-space:pre-wrap;" id="rawContent"></pre>
+        </div>
+
+        <!-- 历史记录 -->
+        <div id="historyPanel" class="history-panel" style="display:none;">
+          <div class="history-header">
+            🕓 生成历史
+            <button class="history-clear-btn" id="clearHistoryBtn">清空</button>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <!-- ==================== 连线图 Tab ==================== -->
+  <div class="tab-content" id="schematicTab">
+    <!-- 文件导入区 -->
+    <div class="card">
+      <div class="card-header">📁 导入 Verilog 文件进行分析</div>
+      <div class="drop-zone" id="schematicDropZone">
+        <div class="drop-icon">📂</div>
+        <div class="drop-text">拖拽 .v 文件到此处，或点击选择</div>
+        <div class="drop-hint">支持 .v .sv .vh 文件，最多 20 个，每个 ≤ 2MB</div>
+        <input type="file" id="schematicFileInput" multiple accept=".v,.sv,.vh">
+      </div>
+      <div class="file-list" id="schematicFileList"></div>
+    </div>
+
+    <!-- 控制栏 -->
+    <div class="card" style="padding:12px 16px;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="analyzeSchematicBtn">🔍 分析并生成连接图</button>
+        <button class="btn btn-sm" id="autoLayoutBtn">📐 自动布局</button>
+        <span style="color:var(--border);margin:0 4px;">|</span>
+        <button class="btn btn-sm" id="schemZoomInBtn">🔍+</button>
+        <button class="btn btn-sm" id="schemZoomOutBtn">🔍-</button>
+        <button class="btn btn-sm" id="schemFitBtn">📏 适应窗口</button>
+        <span style="color:var(--border);margin:0 4px;">|</span>
+        <button class="btn btn-sm" id="schemExportBtn">📥 导出 PNG</button>
+        <span style="flex:1;"></span>
+        <span id="schemStatus" style="font-size:0.78rem;color:var(--text-secondary);">模块: 0 | 连线: 0 | 缩放: 100%</span>
+      </div>
+    </div>
+
+    <!-- 编辑模式提示条 -->
+    <div id="schemEditHint" class="schem-edit-hint">
+      ✏️ 编辑模式：拖拽蓝色手柄调整模块大小 | 拖拽端口圆点移动位置 | 右侧面板编辑属性
+    </div>
+
+    <!-- Canvas 画布 + 侧边栏 -->
+    <div style="display:flex;gap:0;">
+      <div class="card" id="schemCanvasCard" style="padding:0;overflow:hidden;position:relative;flex:1;">
+        <canvas id="schematicCanvas" style="width:100%;height:560px;display:block;cursor:default;"></canvas>
+        <div id="schemPlaceholder" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;color:var(--text-secondary);font-size:0.9rem;">
+          📂 导入 .v 文件后点击"分析"按钮，模块连接图将显示在此处
+        </div>
+      </div>
+
+      <!-- 侧边栏编辑器 -->
+      <div id="schemSidebar" class="schem-sidebar" style="display:none;">
+        <div class="sb-header">
+          <span class="sb-title">编辑模块</span>
+          <button class="sb-close" id="sbCloseBtn">&times;</button>
+        </div>
+        <div class="sb-body">
+          <div class="sb-section">
+            <label class="sb-label">模块类型名</label>
+            <input class="sb-input" id="sbModType">
+          </div>
+          <div class="sb-section">
+            <label class="sb-label">实例名</label>
+            <input class="sb-input" id="sbInstName">
+          </div>
+          <div class="sb-row">
+            <div class="sb-section">
+              <label class="sb-label">宽度(格)</label>
+              <input class="sb-input" type="number" id="sbGridW" min="2" max="40">
+            </div>
+            <div class="sb-section">
+              <label class="sb-label">高度(格)</label>
+              <input class="sb-input" type="number" id="sbGridH" min="2" max="30">
+            </div>
+          </div>
+          <div class="sb-row">
+            <div class="sb-section">
+              <label class="sb-label">模块颜色</label>
+              <input class="sb-input" type="color" id="sbBgColor">
+            </div>
+            <div class="sb-section">
+              <label class="sb-label">头部颜色</label>
+              <input class="sb-input" type="color" id="sbHdrColor">
+            </div>
+          </div>
+          <div class="sb-section">
+            <label class="sb-label">类型名显示</label>
+            <select class="sb-input" id="sbTypeAlign">
+              <option value="left">左对齐</option>
+              <option value="center" selected>居中</option>
+              <option value="right">右对齐</option>
+            </select>
+          </div>
+          <div class="sb-section">
+            <label class="sb-label">端口列表（名 / 方向 / 所在边 / 偏移格数）</label>
+            <div id="sbPortList" class="sb-port-list"></div>
+          </div>
+        </div>
+        <div class="sb-footer">
+          <button class="btn btn-primary btn-sm" id="sbApplyBtn">✅ 应用</button>
+          <button class="btn btn-sm" id="sbCloseBtn2">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 图例 -->
+    <div class="card" style="padding:10px 16px;">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:0.78rem;color:var(--text-secondary);align-items:center;">
+        <span>🟢 输入端口</span>
+        <span>🔵 输出端口</span>
+        <span>🟡 未知方向</span>
+        <span style="color:var(--border);">|</span>
+        <span style="color:#89dceb;">━ 时钟线</span>
+        <span style="color:#f38ba8;">━ 复位线</span>
+        <span style="color:#fab387;">━ 控制线</span>
+        <span style="color:var(--border);">|</span>
+        <span>🖱 拖拽模块=移动 | 双击模块=编辑(拖动端口/缩放手柄) | 悬停连线=高亮+来源</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 知识库 Tab ==================== -->
+  <div class="tab-content" id="knowledgeTab">
+    <div class="kb-layout">
+      <!-- 左侧分类列表 -->
+      <div class="kb-sidebar">
+        <div class="kb-sidebar-header">📚 分类</div>
+        <div id="kbCategoryList" class="kb-cat-list"></div>
+        <p style="font-size:0.68rem;color:var(--text-secondary);padding:10px 12px;">
+          ⭐ 收藏诊断条目后自动归类
+        </p>
+      </div>
+      <!-- 右侧知识点 -->
+      <div class="kb-main">
+        <div id="kbContent">
+          <p style="font-size:0.82rem;color:var(--text-secondary);text-align:center;padding:40px;">
+            📭 知识库为空。<br>在设计 Tab 生成代码后，点击诊断条目旁的 ⭐ 开始积累知识。
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 设置 Tab ==================== -->
+  <div class="tab-content" id="settingsTab">
+    <!-- API 配置 -->
+    <div class="card">
+      <div class="card-header">🔑 API 配置</div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="apiKey">DeepSeek API Key</label>
+          <input class="form-input" type="password" id="apiKey" placeholder="sk-xxxxxxxxxxxxxxxx" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="baseUrl">API Base URL</label>
+          <input class="form-input" type="text" id="baseUrl" placeholder="https://api.deepseek.com/v1" autocomplete="off">
+        </div>
+      </div>
+    </div>
+
+    <!-- 可选功能 -->
+    <div class="card">
+      <div class="card-header">🧩 可选功能</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <div style="font-size:0.88rem;font-weight:500;">🔗 模块连线图</div>
+          <div style="font-size:0.75rem;color:var(--text-secondary);">解析 Verilog 文件并生成交互式模块连接图（独立于 AI 调用）</div>
+        </div>
+        <label class="toggle-switch">
+          <input type="checkbox" id="schemToggle">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- System Prompt 编辑器 -->
+    <div class="card">
+      <div class="card-header" style="justify-content:space-between;">
+        📋 System Prompt（系统提示词）
+        <button class="btn btn-sm btn-outline" id="resetPromptBtn">↺ 恢复默认</button>
+      </div>
+      <p style="font-size:0.78rem;color:var(--text-secondary);margin-bottom:8px;">
+        此提示词将发送给 AI 模型，定义其行为和输出格式。修改后保存生效。
+      </p>
+      <div class="form-group">
+        <textarea class="form-textarea" id="systemPrompt" rows="14" style="font-family:'JetBrains Mono','Fira Code','Consolas',monospace;font-size:0.8rem;"></textarea>
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button class="btn btn-primary" id="saveConfigBtn">💾 保存全部设置</button>
+      <button class="btn btn-danger" id="clearConfigBtn">🗑 清除所有配置</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 连线悬停 Tooltip ===== -->
+<div id="wireTooltip" style="display:none;position:fixed;background:rgba(30,30,46,0.95);border:1px solid #585878;border-radius:6px;padding:6px 10px;font-size:0.75rem;color:#cdd6f4;pointer-events:none;z-index:300;max-width:360px;white-space:pre-line;font-family:'JetBrains Mono',monospace;box-shadow:0 2px 12px rgba(0,0,0,0.5);"></div>
+
+<!-- ===== 加载遮罩 ===== -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="loading-text">正在请求 AI…</div>
+</div>
+
+<!-- ===== Diff 对比弹窗 ===== -->
+<div class="modal-overlay" id="diffModal">
+  <div class="modal-panel">
+    <div class="modal-header">
+      📊 代码修改对比：<span id="diffFileName"></span>
+      <span style="font-size:0.78rem;color:var(--text-secondary);margin-left:8px;">左：原始 / 右：AI 生成</span>
+      <button class="modal-close" id="diffClose">&times;</button>
+    </div>
+    <div class="modal-body" id="diffBody"></div>
+  </div>
+</div>
+
+<!-- ===== CDN 依赖（全局脚本，非模块） ===== -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/line-numbers/prism-line-numbers.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-verilog.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/diff@5.2.0/dist/diff.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/diff2html@3.4.48/bundles/js/diff2html.min.js"></script>
+
+<!-- ===== 主入口（ES6 模块） ===== -->
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
