@@ -9,6 +9,8 @@ import { setupFileImport } from './files.js';
 import { renderResults, hideResults, showRawOutput, setupCopyButton, setupDownloadButton, setupDiffModal, addToHistory, setupHistoryPanel, renderKB } from './results.js';
 import { parseAllFiles, findTopModule, buildHierarchy, flattenHierarchy, buildConnections } from './parser.js';
 import { SchematicEngine } from './schematic.js';
+import { parseVCD, formatTime, cmdInfo, cmdList, cmdDump, cmdSummary, cmdSnapshot, cmdCompare, cmdSearch } from './vcd-parser.js';
+import { WaveformViewer } from './vcd-waveform.js';
 
 // ==================== 编辑器 Tab 管理 ====================
 function renderEditorTabs() {
@@ -274,6 +276,107 @@ function handleAnalyzeSchematic() {
   }
 }
 
+// ==================== VCD 分析 Tab ====================
+let waveformViewer = null;
+let vcdData = null;
+let tbFileContent = '';
+
+function setupWaveformTab() {
+  const canvas = $('#vcdCanvas');
+  waveformViewer = new WaveformViewer(canvas);
+
+  // 加载 VCD
+  $('#loadVcdBtn').addEventListener('click', () => $('#vcdFileInput').click());
+  $('#vcdFileInput').addEventListener('change', async () => {
+    const file = $('#vcdFileInput').files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      vcdData = parseVCD(text);
+      waveformViewer.load(vcdData);
+      $('#vcdCanvasCard').style.display = 'block';
+      $('#vcdStatus').textContent = `${file.name} | ${vcdData.signalCount} 信号 | 解析 ${vcdData.parseTimeMs}ms`;
+      showToast(`VCD 加载完成: ${vcdData.signalCount} 个信号`, 'success');
+      runVcdCmd('info');
+    } catch (err) {
+      showToast('VCD 加载失败: ' + err.message, 'error');
+    }
+    $('#vcdFileInput').value = '';
+  });
+
+  // 加载 TB
+  $('#loadTbBtn').addEventListener('click', () => $('#tbFileInput').click());
+  $('#tbFileInput').addEventListener('change', async () => {
+    const file = $('#tbFileInput').files[0];
+    if (!file) return;
+    tbFileContent = await file.text();
+    $('#vcdStatus').textContent = (vcdData ? $('#vcdStatus').textContent + ' | ' : '') + `TB: ${file.name}`;
+    importFilesToEditor([{ name: file.name, content: tbFileContent }]);
+    showToast('Testbench 已加载并添加到编辑器', 'success');
+    $('#tbFileInput').value = '';
+  });
+
+  // 命令按钮
+  $$('.cmd-btn', $('#cmdButtons')).forEach(btn => {
+    btn.addEventListener('click', () => runVcdCmd(btn.dataset.cmd));
+  });
+
+  function runVcdCmd(cmd) {
+    if (!vcdData) { showToast('请先加载 VCD 文件', 'error'); return; }
+    try {
+      const opts = {
+        filter: $('#cmdFilter').value.trim(),
+        begin: $('#cmdBegin').value.trim(),
+        end: $('#cmdEnd').value.trim(),
+        at: $('#cmdAt').value.trim(),
+        condition: $('#cmdCondition').value.trim(),
+        show: $('#cmdShow').value.trim(),
+        limit: 500,
+      };
+      const cmds = { info:cmdInfo, list:cmdList, dump:cmdDump, summary:cmdSummary, snapshot:cmdSnapshot, compare:cmdCompare, search:cmdSearch };
+      const result = cmds[cmd](vcdData, opts);
+      $('#vcdResultContent').textContent = JSON.stringify(result, null, 2);
+      $('#cmdResultTime').textContent = new Date().toLocaleTimeString();
+      window._lastVcdResult = { cmd, result, opts };
+    } catch (err) {
+      $('#vcdResultContent').textContent = 'Error: ' + err.message;
+      showToast('命令失败: ' + err.message, 'error');
+    }
+  }
+
+  // 发送给 AI
+  $('#sendToAI').addEventListener('click', () => {
+    if (!window._lastVcdResult) { showToast('请先执行 VCD 分析命令', 'error'); return; }
+    const { cmd, result } = window._lastVcdResult;
+    const summary = JSON.stringify(result).slice(0, 2000);
+    let prompt = `请分析以下 VCD ${cmd} 命令的结果：\n\`\`\`json\n${summary}\n\`\`\`\n`;
+    if (tbFileContent) prompt += `\n相关 Testbench：\n\`\`\`verilog\n${tbFileContent.slice(0, 2000)}\n\`\`\`\n`;
+    prompt += '\n请根据以上波形数据，分析可能的设计问题并给出优化建议。';
+    $('#designPrompt').value = prompt;
+    state.designInput = prompt;
+    document.querySelector('[data-tab="design"]').click();
+    showToast('VCD 结果已发送到设计 Tab，点击生成让 AI 分析', 'success');
+  });
+
+  // 波形缩放
+  $('#vcdZoomInBtn').addEventListener('click', () => waveformViewer?.zoomIn());
+  $('#vcdZoomOutBtn').addEventListener('click', () => waveformViewer?.zoomOut());
+  $('#vcdFitBtn').addEventListener('click', () => waveformViewer?.fitAll());
+
+  // 光标快照
+  $('#vcdCursorBtn').addEventListener('click', () => {
+    if (!waveformViewer || waveformViewer.cursorTick < 0) { showToast('请先点击波形放置光标', 'error'); return; }
+    const snap = waveformViewer.getCursorSnapshot();
+    const out = snap.map(s => `${s.path}: ${s.value}`).join('\n');
+    $('#vcdResultContent').textContent = `@ ${formatTime(waveformViewer.cursorTick, vcdData.timescale)}\n${out}`;
+    $('#cmdResultTime').textContent = '光标快照';
+  });
+
+  new MutationObserver(() => {
+    if ($('#waveformTab').classList.contains('active') && waveformViewer) setTimeout(() => waveformViewer.render(), 50);
+  }).observe($('#waveformTab'), { attributes: true, attributeFilter: ['class'] });
+}
+
 function setupSchematicTab() {
   // 文件导入
   setupFileImport(
@@ -430,6 +533,9 @@ function init() {
 
   // 连线图 Tab
   setupSchematicTab();
+
+  // 波形 Tab
+  setupWaveformTab();
 
   console.log('ChipLLM 初始化完成');
 }

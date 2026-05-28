@@ -24,6 +24,7 @@
     </div>
     <div class="nav-tabs">
       <button class="nav-tab active" data-tab="design">📝 设计</button>
+      <button class="nav-tab" data-tab="waveform">〰️ 波形</button>
       <button class="nav-tab" data-tab="schematic" id="schemNavTab" style="display:none;">🔗 连线图</button>
       <button class="nav-tab" data-tab="knowledge">📚 知识库</button>
       <button class="nav-tab" data-tab="settings">⚙️ 设置</button>
@@ -243,6 +244,90 @@
         <span style="color:#fab387;">━ 控制线</span>
         <span style="color:var(--border);">|</span>
         <span>🖱 拖拽模块=移动 | 双击模块=编辑(拖动端口/缩放手柄) | 悬停连线=高亮+来源</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== VCD 分析 Tab ==================== -->
+  <div class="tab-content" id="waveformTab">
+    <!-- 工具栏 -->
+    <div class="card" style="padding:10px 14px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" id="loadVcdBtn">📂 加载 VCD</button>
+        <input type="file" id="vcdFileInput" accept=".vcd" style="display:none;">
+        <button class="btn btn-sm" id="loadTbBtn">🧪 加载 TB</button>
+        <input type="file" id="tbFileInput" accept=".v,.sv" style="display:none;">
+        <span style="flex:1;"></span>
+        <span id="vcdStatus" style="font-size:0.75rem;color:var(--text-secondary);"></span>
+      </div>
+    </div>
+
+    <!-- 主区域: 命令面板 + 结果 -->
+    <div style="display:flex;gap:12px;">
+      <!-- 命令面板 -->
+      <div class="card" style="width:240px;min-width:200px;flex-shrink:0;">
+        <div class="card-header">📋 命令</div>
+        <div style="display:flex;flex-direction:column;gap:4px;" id="cmdButtons">
+          <button class="btn btn-sm cmd-btn" data-cmd="info">📊 info — 文件概览</button>
+          <button class="btn btn-sm cmd-btn" data-cmd="list">📋 list — 信号列表</button>
+          <button class="btn btn-sm cmd-btn" data-cmd="summary">📈 summary — 活动统计</button>
+          <button class="btn btn-sm cmd-btn" data-cmd="dump">📝 dump — 值变化</button>
+          <button class="btn btn-sm cmd-btn" data-cmd="snapshot">📸 snapshot — 时刻快照</button>
+          <button class="btn btn-sm cmd-btn" data-cmd="compare">🔄 compare — 时间对比</button>
+          <button class="btn btn-sm cmd-btn" data-cmd="search">🔍 search — 条件搜索</button>
+        </div>
+        <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px;">
+          <div class="form-group" style="margin-bottom:6px;">
+            <label class="form-label">信号筛选 (--filter)</label>
+            <input class="form-input" id="cmdFilter" placeholder="clk,rst,state" style="font-size:0.75rem;padding:4px 6px;">
+          </div>
+          <div class="form-row" style="gap:4px;">
+            <div class="form-group" style="margin-bottom:4px;">
+              <label class="form-label">起始 (--begin)</label>
+              <input class="form-input" id="cmdBegin" placeholder="0ns" style="font-size:0.75rem;padding:4px 6px;">
+            </div>
+            <div class="form-group" style="margin-bottom:4px;">
+              <label class="form-label">结束 (--end)</label>
+              <input class="form-input" id="cmdEnd" placeholder="100ns" style="font-size:0.75rem;padding:4px 6px;">
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:4px;">
+            <label class="form-label">时刻 (--at)</label>
+            <input class="form-input" id="cmdAt" placeholder="17.5us 或 T1,T2" style="font-size:0.75rem;padding:4px 6px;">
+          </div>
+          <div class="form-group" style="margin-bottom:4px;">
+            <label class="form-label">搜索条件 (--condition)</label>
+            <input class="form-input" id="cmdCondition" placeholder="valid=1,ready=1" style="font-size:0.75rem;padding:4px 6px;">
+          </div>
+          <div class="form-group" style="margin-bottom:4px;">
+            <label class="form-label">显示信号 (--show)</label>
+            <input class="form-input" id="cmdShow" placeholder="data,addr" style="font-size:0.75rem;padding:4px 6px;">
+          </div>
+          <button class="btn btn-primary btn-sm" id="sendToAI" style="width:100%;margin-top:6px;">📤 发送结果给 AI 分析</button>
+        </div>
+      </div>
+
+      <!-- 结果面板 + 波形 -->
+      <div style="flex:1;min-width:0;">
+        <div class="card" id="vcdResultCard" style="padding:14px;min-height:200px;">
+          <div class="card-header" style="justify-content:space-between;">
+            📄 命令输出
+            <span id="cmdResultTime" style="font-weight:400;font-size:0.72rem;color:var(--text-secondary);"></span>
+          </div>
+          <pre id="vcdResultContent" style="background:var(--code-bg);padding:12px;border-radius:6px;overflow:auto;max-height:300px;font-size:0.76rem;font-family:'JetBrains Mono',monospace;white-space:pre-wrap;color:var(--text);"></pre>
+        </div>
+        <!-- 波形画布（可选） -->
+        <div class="card" id="vcdCanvasCard" style="padding:0;overflow:hidden;background:#1a1a2e;display:none;">
+          <div style="display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--surface-hover);">
+            <button class="btn btn-xs" id="vcdZoomInBtn">+</button>
+            <button class="btn btn-xs" id="vcdZoomOutBtn">-</button>
+            <button class="btn btn-xs" id="vcdFitBtn">适应</button>
+            <button class="btn btn-xs" id="vcdCursorBtn">📌 快照</button>
+            <span style="flex:1;"></span>
+            <span style="font-size:0.7rem;color:var(--text-secondary);">点击波形放置光标 | 滚轮缩放</span>
+          </div>
+          <canvas id="vcdCanvas" style="width:100%;height:280px;display:block;cursor:crosshair;"></canvas>
+        </div>
       </div>
     </div>
   </div>

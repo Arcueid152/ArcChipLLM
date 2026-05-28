@@ -498,6 +498,11 @@ pre.line-numbers { padding-left: 3.5em !important; }
 }
 .editor-area:focus { outline: none; border-color: var(--primary); }
 
+/* ===== VCD 分析 ===== */
+#vcdCanvas { background: #1a1a2e; min-height: 240px; }
+.cmd-btn { text-align: left; justify-content: flex-start; font-family: 'JetBrains Mono',monospace; font-size: 0.75rem !important; padding: 5px 10px !important; }
+.cmd-btn:hover { background: var(--primary); color: #1e1e2e; border-color: var(--primary); }
+
 /* ===== 响应式 ===== */
 @media (max-width: 860px) {
   .design-layout { flex-direction: column; }
